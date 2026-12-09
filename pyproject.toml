@@ -13,7 +13,7 @@ keywords = ["security", "port-scanner", "network", "asyncio", "recon"]
 dependencies = []
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.6"]
+dev = ["pytest>=8", "ruff>=0.6", "cryptography>=42"]
 
 [project.scripts]
 netprobe = "netprobe.cli:main"
