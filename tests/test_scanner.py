@@ -99,3 +99,20 @@ def test_resolve_ip_and_localhost():
 def test_resolve_invalid_host():
     with pytest.raises(ResolveError):
         asyncio.run(resolve_host("this-host-does-not-exist.invalid"))
+
+
+def test_scan_raises_instead_of_hanging_when_a_worker_crashes(monkeypatch):
+    def broken_identify(port, banner):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr("netprobe.scanner.identify", broken_identify)
+
+    async def main():
+        server, port = await start_server()
+        config = ScanConfig(timeout=2, retries=0, grab_banners=False)
+        async with server:
+            # wait_for makes a regression fail in 10s instead of hanging forever
+            return await asyncio.wait_for(collect([("localhost", "127.0.0.1")], [port], config), 10)
+
+    with pytest.raises(RuntimeError, match="boom"):
+        asyncio.run(main())

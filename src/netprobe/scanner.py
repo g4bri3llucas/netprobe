@@ -12,6 +12,7 @@ from enum import Enum
 
 from netprobe.probes import grab_banner
 from netprobe.services import identify, safe_text
+from netprobe.tls import TLS_PORTS, TlsInfo, inspect_tls
 
 
 class PortState(str, Enum):
@@ -31,6 +32,7 @@ class PortResult:
     product: str | None = None
     version: str | None = None
     banner: str | None = None
+    tls: TlsInfo | None = None
 
 
 @dataclass(slots=True)
@@ -41,6 +43,9 @@ class ScanConfig:
     rate: float | None = None
     grab_banners: bool = True
     banner_timeout: float = 2.0
+    inspect_tls: bool = True
+    tls_ports: frozenset[int] = TLS_PORTS
+    cafile: str | None = None
 
 
 class ResolveError(Exception):
@@ -95,14 +100,25 @@ async def probe_port(ip: str, port: int, timeout: float) -> tuple[PortState, flo
     return PortState.OPEN, round(latency_ms, 2)
 
 
-async def enrich(result: PortResult, config: ScanConfig) -> None:
-    """Fill in service details for an open port (banner + fingerprint)."""
+async def enrich(result: PortResult, config: ScanConfig, limiter: RateLimiter | None) -> None:
+    """Fill in service details for an open port: banner, fingerprint and TLS."""
     raw = None
     if config.grab_banners:
+        if limiter:
+            await limiter.wait()  # every extra connection counts towards the rate
         raw = await grab_banner(result.ip, result.port, result.host, config.banner_timeout)
     info = identify(result.port, raw)
     result.service, result.product, result.version = info.name, info.product, info.version
     result.banner = safe_text(raw) if raw else None
+
+    if config.inspect_tls and result.port in config.tls_ports:
+        if limiter:
+            await limiter.wait()
+        result.tls = await inspect_tls(
+            result.ip, result.port, result.host, config.banner_timeout, config.cafile
+        )
+        if result.tls and result.service == "http":
+            result.service = "https"
 
 
 async def scan(
@@ -124,26 +140,28 @@ async def scan(
 
     limiter = RateLimiter(config.rate) if config.rate else None
     jobs = ((host, ip, port) for host, ip in targets for port in ports)
-    results: asyncio.Queue[PortResult | None] = asyncio.Queue()
+    results: asyncio.Queue[PortResult | Exception | None] = asyncio.Queue()
 
     async def worker() -> None:
-        # Safe to share: next() on the generator never awaits, so no two
-        # workers can be inside it at the same time.
-        for host, ip, port in jobs:
-            state, latency = PortState.FILTERED, None
-            for _attempt in range(config.retries + 1):
-                if limiter:
-                    await limiter.wait()
-                state, latency = await probe_port(ip, port, config.timeout)
-                if state is not PortState.FILTERED:
-                    break
-            result = PortResult(host, ip, port, state, latency)
-            if state is PortState.OPEN:
-                if limiter and config.grab_banners:
-                    await limiter.wait()
-                await enrich(result, config)
-            await results.put(result)
-        await results.put(None)
+        try:
+            # Safe to share: next() on the generator never awaits, so no two
+            # workers can be inside it at the same time.
+            for host, ip, port in jobs:
+                state, latency = PortState.FILTERED, None
+                for _attempt in range(config.retries + 1):
+                    if limiter:
+                        await limiter.wait()
+                    state, latency = await probe_port(ip, port, config.timeout)
+                    if state is not PortState.FILTERED:
+                        break
+                result = PortResult(host, ip, port, state, latency)
+                if state is PortState.OPEN:
+                    await enrich(result, config, limiter)
+                results.put_nowait(result)
+        except Exception as exc:
+            results.put_nowait(exc)
+        finally:
+            results.put_nowait(None)
 
     workers = [asyncio.create_task(worker()) for _ in range(min(config.concurrency, total))]
     finished = 0
@@ -152,6 +170,8 @@ async def scan(
             item = await results.get()
             if item is None:
                 finished += 1
+            elif isinstance(item, Exception):
+                raise item
             else:
                 yield item
     finally:
