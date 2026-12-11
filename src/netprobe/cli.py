@@ -1,10 +1,11 @@
-"""Command-line interface: `netprobe scan ...`."""
+"""Command-line interface: `netprobe scan ...` and `netprobe diff ...`."""
 
 from __future__ import annotations
 
 import argparse
 import asyncio
 import ipaddress
+import json
 import os
 import sys
 import time
@@ -14,12 +15,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from netprobe import __version__
+from netprobe.diff import diff_reports, diff_to_dict, load_report, render_diff
 from netprobe.output import FORMATS, WRITERS, ScanReport, render_table, sort_key
 from netprobe.ports import PortSpecError, parse_ports
 from netprobe.scanner import PortState, ResolveError, ScanConfig, resolve_host, scan
 from netprobe.targets import DEFAULT_MAX_HOSTS, TargetError, expand_targets
 
-EXIT_OK, EXIT_ERROR, EXIT_INTERRUPTED = 0, 2, 130
+# Like diff(1): 0 = nothing changed, 1 = changes found, 2 = error.
+EXIT_OK, EXIT_CHANGES, EXIT_ERROR, EXIT_INTERRUPTED = 0, 1, 2, 130
 
 LEGAL_NOTE = "Only scan systems you own or have explicit written permission to test."
 
@@ -108,6 +111,20 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("-q", "--quiet", action="store_true", help="no progress, no table")
     s.add_argument("--no-color", action="store_true", help="plain text output")
     s.set_defaults(handler=cmd_scan)
+
+    d = commands.add_parser(
+        "diff",
+        help="compare two JSON scan reports",
+        description="Show which ports opened, closed or changed between two JSON reports.\n"
+        "Exit status: 0 if nothing changed, 1 if something did, 2 on error.",
+        epilog="example:\n  netprobe diff scans/monday.json scans/tuesday.json",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    d.add_argument("old", metavar="OLD.json", help="the earlier report")
+    d.add_argument("new", metavar="NEW.json", help="the later report")
+    d.add_argument("--json", action="store_true", help="print the differences as JSON")
+    d.add_argument("--no-color", action="store_true", help="plain text output")
+    d.set_defaults(handler=cmd_diff)
     return parser
 
 
@@ -237,6 +254,19 @@ def cmd_scan(args: argparse.Namespace) -> int:
         if not args.quiet:
             print(f"report saved to {path}", file=sys.stderr)
     return EXIT_OK
+
+
+# ---------------------------------------------------------------- diff command
+
+
+def cmd_diff(args: argparse.Namespace) -> int:
+    diff = diff_reports(load_report(args.old), load_report(args.new))
+    if args.json:
+        json.dump(diff_to_dict(diff), sys.stdout, indent=2, ensure_ascii=False)
+        print()
+    else:
+        print(render_diff(diff, color=_use_color(args)))
+    return EXIT_CHANGES if diff.has_changes else EXIT_OK
 
 
 # ---------------------------------------------------------------- entry point
