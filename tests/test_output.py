@@ -117,3 +117,12 @@ def test_table_truncates_long_banners():
     table = render_table(make_report([long_banner]), banner_width=20)
     assert "x" * 17 + "..." in table
     assert "x" * 18 not in table
+
+
+def test_colored_table_has_no_trailing_spaces_or_empty_color_codes():
+    bare = PortResult("h", "10.0.0.1", 22, PortState.OPEN)
+    lines = render_table(make_report([bare]), color=True).splitlines()
+    row = lines[1]
+    assert row == row.rstrip()
+    assert "\033[2m\033[0m" not in row and "\033[2m " not in row
+    assert row.endswith("?")

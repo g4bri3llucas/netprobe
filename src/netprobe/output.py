@@ -166,7 +166,7 @@ GREEN, YELLOW, RED, DIM, RESET = "\033[32m", "\033[33m", "\033[31m", "\033[2m", 
 
 
 def _paint(text: str, color: str, enabled: bool) -> str:
-    return f"{color}{text}{RESET}" if enabled and text else text
+    return f"{color}{text}{RESET}" if enabled and text and color else text
 
 
 def render_table(report: ScanReport, color: bool = False, banner_width: int = 50) -> str:
@@ -184,11 +184,15 @@ def render_table(report: ScanReport, color: bool = False, banner_width: int = 50
     widths = [max(len(row[i]) for row in [headers, *rows]) for i in range(len(headers))]
     lines = ["  ".join(h.ljust(w) for h, w in zip(headers, widths, strict=True)).rstrip()]
     for row in rows:
-        cells = [cell.ljust(w) for cell, w in zip(row, widths, strict=True)]
-        cells[1] = _paint(cells[1], GREEN, color)
+        colors = ["", GREEN, "", "", "", DIM]
         if "UNTRUSTED" in row[4] or row[4] == "refused":
-            cells[4] = _paint(cells[4], RED, color)
-        cells[5] = _paint(cells[5], DIM, color)
+            colors[4] = RED
+        # Paint the text only and pad outside the escape codes, so that empty
+        # cells stay empty and trailing spaces can still be trimmed.
+        cells = [
+            _paint(cell, c, color) + " " * (w - len(cell))
+            for cell, c, w in zip(row, colors, widths, strict=True)
+        ]
         lines.append("  ".join(cells).rstrip())
 
     if not rows:
