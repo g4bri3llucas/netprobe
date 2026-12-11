@@ -1,6 +1,7 @@
 # netprobe
 
 [![CI](https://github.com/g4bri3llucas/netprobe/actions/workflows/ci.yml/badge.svg)](https://github.com/g4bri3llucas/netprobe/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/g4-netprobe)](https://pypi.org/project/g4-netprobe/)
 ![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-blue)
 ![Licença](https://img.shields.io/badge/licen%C3%A7a-MIT-green)
 
@@ -28,14 +29,26 @@ Escrito só com a biblioteca padrão: **nenhuma dependência em tempo de execuç
 
 ## Instalação
 
-Requer Python 3.10 ou mais recente.
+Requer Python 3.10 ou mais recente. O pacote se chama `g4-netprobe` no PyPI, e o
+comando instalado é `netprobe`.
+
+Com [pipx](https://pipx.pypa.io), que instala ferramentas de linha de comando
+isoladas (recomendado):
 
 ```bash
-git clone https://github.com/g4bri3llucas/netprobe.git
-cd netprobe
-python3 -m venv .venv
-source .venv/bin/activate        # no Windows: .venv\Scripts\activate
-pip install -e .
+pipx install g4-netprobe
+```
+
+Ou com pip, dentro de um ambiente virtual:
+
+```bash
+pip install g4-netprobe
+```
+
+Depois:
+
+```bash
+netprobe --version
 ```
 
 ## Uso
@@ -129,7 +142,8 @@ comparing 2026-12-07T10:00:00+00:00 -> 2026-12-11T10:00:00+00:00
 O `diff` segue a convenção do `diff(1)`, então dá para usar em scripts e cron:
 
 ```bash
-netprobe diff ontem.json hoje.json -q || echo "a rede mudou!"
+netprobe diff ontem.json hoje.json > /dev/null
+[ $? -eq 1 ] && echo "a rede mudou!"
 ```
 
 ## Segurança
@@ -148,6 +162,10 @@ netprobe diff ontem.json hoje.json -q || echo "a rede mudou!"
 ## Desenvolvimento
 
 ```bash
+git clone https://github.com/g4bri3llucas/netprobe.git
+cd netprobe
+python3 -m venv .venv
+source .venv/bin/activate        # no Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
 pytest              # testes
 ruff check .        # lint
@@ -171,6 +189,16 @@ src/netprobe/
 └── diff.py       comparação entre relatórios
 ```
 
+### Publicando uma versão
+
+1. Atualize `__version__` em `src/netprobe/__init__.py` e o `CHANGELOG.md`.
+2. Faça o commit e crie a tag: `git tag -a v0.3.0 -m "netprobe 0.3.0"`.
+3. Envie a tag: `git push origin v0.3.0`.
+
+O workflow `release.yml` roda o CI, gera o pacote, publica no PyPI via
+[Trusted Publishing](https://docs.pypi.org/trusted-publishers/) (sem tokens
+guardados no repositório) e cria a release no GitHub com os arquivos anexados.
+
 ## Aviso legal
 
 Use apenas em sistemas que você possui ou para os quais tem **autorização explícita**
@@ -178,4 +206,4 @@ por escrito. Varreduras não autorizadas podem ser crime (no Brasil, Lei 12.737/
 
 ## Licença
 
-[MIT](LICENSE) © 2026 Gabriel Lucas
+[MIT](https://github.com/g4bri3llucas/netprobe/blob/main/LICENSE) © 2026 Gabriel Lucas
